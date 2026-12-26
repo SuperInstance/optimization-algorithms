@@ -1,8 +1,8 @@
 //! Quasi-Newton methods: BFGS and L-BFGS.
 
-use nalgebra::{DVector, DMatrix};
-use serde::{Deserialize, Serialize};
 use crate::line_search::backtracking_armijo;
+use nalgebra::{DMatrix, DVector};
+use serde::{Deserialize, Serialize};
 
 /// Configuration for BFGS optimization.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -41,12 +41,7 @@ pub struct BFGSResult {
 }
 
 /// BFGS quasi-Newton optimization.
-pub fn bfgs<F, G>(
-    f: &F,
-    grad: &G,
-    x0: &DVector<f64>,
-    config: &BFGSConfig,
-) -> BFGSResult
+pub fn bfgs<F, G>(f: &F, grad: &G, x0: &DVector<f64>, config: &BFGSConfig) -> BFGSResult
 where
     F: Fn(&DVector<f64>) -> f64,
     G: Fn(&DVector<f64>) -> DVector<f64>,
@@ -166,8 +161,7 @@ fn lbfgs_two_loop(
     }
 
     // Initial Hessian approximation (scaled identity)
-    let gamma = s_history[m - 1].dot(&y_history[m - 1])
-        / y_history[m - 1].dot(&y_history[m - 1]);
+    let gamma = s_history[m - 1].dot(&y_history[m - 1]) / y_history[m - 1].dot(&y_history[m - 1]);
     let mut d = q.scale(gamma);
 
     // Second loop: forward
@@ -180,12 +174,7 @@ fn lbfgs_two_loop(
 }
 
 /// L-BFGS (Limited-memory BFGS) optimization.
-pub fn lbfgs<F, G>(
-    f: &F,
-    grad: &G,
-    x0: &DVector<f64>,
-    config: &LBFGSConfig,
-) -> LBFGSResult
+pub fn lbfgs<F, G>(f: &F, grad: &G, x0: &DVector<f64>, config: &LBFGSConfig) -> LBFGSResult
 where
     F: Fn(&DVector<f64>) -> f64,
     G: Fn(&DVector<f64>) -> DVector<f64>,
@@ -251,7 +240,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_functions::{sphere, sphere_grad, rosenbrock, rosenbrock_grad};
+    use crate::test_functions::{rosenbrock, rosenbrock_grad, sphere, sphere_grad};
     use approx::assert_relative_eq;
 
     #[test]
@@ -276,11 +265,20 @@ mod tests {
     #[test]
     fn test_bfgs_rosenbrock() {
         let x0 = DVector::from_vec(vec![-1.0, 1.0]);
-        let result = bfgs(&rosenbrock, &rosenbrock_grad, &x0, &BFGSConfig {
-            max_iter: 50000,
-            ..Default::default()
-        });
-        assert!(result.f_x < 0.01, "BFGS should converge on Rosenbrock, got f={}", result.f_x);
+        let result = bfgs(
+            &rosenbrock,
+            &rosenbrock_grad,
+            &x0,
+            &BFGSConfig {
+                max_iter: 50000,
+                ..Default::default()
+            },
+        );
+        assert!(
+            result.f_x < 0.01,
+            "BFGS should converge on Rosenbrock, got f={}",
+            result.f_x
+        );
     }
 
     #[test]
@@ -294,21 +292,35 @@ mod tests {
     #[test]
     fn test_lbfgs_rosenbrock() {
         let x0 = DVector::from_vec(vec![0.0, 0.0]);
-        let result = lbfgs(&rosenbrock, &rosenbrock_grad, &x0, &LBFGSConfig {
-            max_iter: 50000,
-            ..Default::default()
-        });
-        assert!(result.f_x < 0.01, "L-BFGS should converge on Rosenbrock, got f={}", result.f_x);
+        let result = lbfgs(
+            &rosenbrock,
+            &rosenbrock_grad,
+            &x0,
+            &LBFGSConfig {
+                max_iter: 50000,
+                ..Default::default()
+            },
+        );
+        assert!(
+            result.f_x < 0.01,
+            "L-BFGS should converge on Rosenbrock, got f={}",
+            result.f_x
+        );
     }
 
     #[test]
     fn test_lbfgs_high_dimensional() {
         // 10D sphere
         let x0 = DVector::from_vec(vec![5.0, -3.0, 2.0, -1.0, 4.0, -2.0, 3.0, -4.0, 1.0, -5.0]);
-        let result = lbfgs(&sphere, &sphere_grad, &x0, &LBFGSConfig {
-            memory_size: 5,
-            ..Default::default()
-        });
+        let result = lbfgs(
+            &sphere,
+            &sphere_grad,
+            &x0,
+            &LBFGSConfig {
+                memory_size: 5,
+                ..Default::default()
+            },
+        );
         assert!(result.converged);
         assert_relative_eq!(result.f_x, 0.0, epsilon = 1e-3);
     }

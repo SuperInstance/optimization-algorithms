@@ -3,13 +3,13 @@
 //! Provides utilities for optimizing parameter configurations using
 //! the optimization algorithms in this crate.
 
+use crate::gradient_descent::{gradient_descent, GradientDescentConfig};
+use crate::nelder_mead::{nelder_mead, NelderMeadConfig};
+use crate::particle_swarm::{particle_swarm, PSOConfig};
+use crate::quasi_newton::{bfgs, lbfgs, BFGSConfig, LBFGSConfig};
+use crate::simulated_annealing::{simulated_annealing, SAConfig};
 use nalgebra::DVector;
 use serde::{Deserialize, Serialize};
-use crate::gradient_descent::{GradientDescentConfig, gradient_descent};
-use crate::nelder_mead::{NelderMeadConfig, nelder_mead};
-use crate::particle_swarm::{PSOConfig, particle_swarm};
-use crate::simulated_annealing::{SAConfig, simulated_annealing};
-use crate::quasi_newton::{BFGSConfig, bfgs, LBFGSConfig, lbfgs};
 
 /// A hyperparameter definition.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -102,9 +102,7 @@ where
     match method {
         TuningMethod::GradientDescent(config) => {
             // Use numerical gradient
-            let grad = |x: &DVector<f64>| -> DVector<f64> {
-                numerical_gradient(&obj, x)
-            };
+            let grad = |x: &DVector<f64>| -> DVector<f64> { numerical_gradient(&obj, x) };
             let result = gradient_descent(&obj, &grad, &x0, config);
             TuningResult {
                 best_config: AgentConfig::from_vector(&result.x, hyperparams),
@@ -199,8 +197,18 @@ mod tests {
     fn test_tune_simple_quadratic() {
         // Tune two params: minimize (a-2)^2 + (b-3)^2
         let hyperparams = vec![
-            Hyperparameter { name: "a".into(), min: -10.0, max: 10.0, default: 0.0 },
-            Hyperparameter { name: "b".into(), min: -10.0, max: 10.0, default: 0.0 },
+            Hyperparameter {
+                name: "a".into(),
+                min: -10.0,
+                max: 10.0,
+                default: 0.0,
+            },
+            Hyperparameter {
+                name: "b".into(),
+                min: -10.0,
+                max: 10.0,
+                default: 0.0,
+            },
         ];
 
         let objective = |config: &AgentConfig| -> f64 {
@@ -225,13 +233,14 @@ mod tests {
 
     #[test]
     fn test_tune_with_pso() {
-        let hyperparams = vec![
-            Hyperparameter { name: "x".into(), min: -5.0, max: 5.0, default: 3.0 },
-        ];
+        let hyperparams = vec![Hyperparameter {
+            name: "x".into(),
+            min: -5.0,
+            max: 5.0,
+            default: 3.0,
+        }];
 
-        let objective = |config: &AgentConfig| -> f64 {
-            config.params[0].1.powi(2)
-        };
+        let objective = |config: &AgentConfig| -> f64 { config.params[0].1.powi(2) };
 
         let result = tune_hyperparams(
             &objective,
@@ -251,8 +260,18 @@ mod tests {
     #[test]
     fn test_tune_with_bfgs() {
         let hyperparams = vec![
-            Hyperparameter { name: "learning_rate".into(), min: 0.0001, max: 1.0, default: 0.5 },
-            Hyperparameter { name: "momentum".into(), min: 0.0, max: 0.99, default: 0.5 },
+            Hyperparameter {
+                name: "learning_rate".into(),
+                min: 0.0001,
+                max: 1.0,
+                default: 0.5,
+            },
+            Hyperparameter {
+                name: "momentum".into(),
+                min: 0.0,
+                max: 0.99,
+                default: 0.5,
+            },
         ];
 
         let objective = |config: &AgentConfig| -> f64 {
@@ -272,14 +291,28 @@ mod tests {
             }),
         );
 
-        assert!(result.best_score < 0.02, "BFGS tuning should converge, got {}", result.best_score);
+        assert!(
+            result.best_score < 0.02,
+            "BFGS tuning should converge, got {}",
+            result.best_score
+        );
     }
 
     #[test]
     fn test_config_defaults() {
         let hyperparams = vec![
-            Hyperparameter { name: "a".into(), min: 0.0, max: 1.0, default: 0.5 },
-            Hyperparameter { name: "b".into(), min: -1.0, max: 1.0, default: 0.0 },
+            Hyperparameter {
+                name: "a".into(),
+                min: 0.0,
+                max: 1.0,
+                default: 0.5,
+            },
+            Hyperparameter {
+                name: "b".into(),
+                min: -1.0,
+                max: 1.0,
+                default: 0.0,
+            },
         ];
         let config = AgentConfig::defaults(&hyperparams);
         assert_eq!(config.params.len(), 2);
@@ -290,8 +323,18 @@ mod tests {
     #[test]
     fn test_config_vector_roundtrip() {
         let hyperparams = vec![
-            Hyperparameter { name: "a".into(), min: -10.0, max: 10.0, default: 1.0 },
-            Hyperparameter { name: "b".into(), min: -10.0, max: 10.0, default: 2.0 },
+            Hyperparameter {
+                name: "a".into(),
+                min: -10.0,
+                max: 10.0,
+                default: 1.0,
+            },
+            Hyperparameter {
+                name: "b".into(),
+                min: -10.0,
+                max: 10.0,
+                default: 2.0,
+            },
         ];
         let config = AgentConfig::defaults(&hyperparams);
         let vec = config.to_vector();

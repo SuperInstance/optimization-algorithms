@@ -1,8 +1,8 @@
 //! Particle swarm optimization (PSO).
 
 use nalgebra::DVector;
-use serde::{Deserialize, Serialize};
 use rand::Rng;
+use serde::{Deserialize, Serialize};
 
 /// Configuration for particle swarm optimization.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -61,11 +61,7 @@ struct Particle {
 }
 
 /// Particle swarm optimization.
-pub fn particle_swarm<F>(
-    f: &F,
-    dim: usize,
-    config: &PSOConfig,
-) -> PSOResult
+pub fn particle_swarm<F>(f: &F, dim: usize, config: &PSOConfig) -> PSOResult
 where
     F: Fn(&DVector<f64>) -> f64,
 {
@@ -92,13 +88,9 @@ where
     let mut global_best_val = f64::INFINITY;
 
     for _ in 0..n {
-        let pos = DVector::from_fn(dim, |i, _| {
-            rng.gen_range(lb[i]..ub[i])
-        });
+        let pos = DVector::from_fn(dim, |i, _| rng.gen_range(lb[i]..ub[i]));
         let val = f(&pos);
-        let vel = DVector::from_fn(dim, |i, _| {
-            rng.gen_range(-v_max[i]..v_max[i])
-        });
+        let vel = DVector::from_fn(dim, |i, _| rng.gen_range(-v_max[i]..v_max[i]));
 
         if val < global_best_val {
             global_best_val = val;
@@ -108,7 +100,10 @@ where
         particles.push(Particle {
             position: pos,
             velocity: vel,
-            best_position: particles.last().map(|_| global_best_pos.clone()).unwrap_or_default(),
+            best_position: particles
+                .last()
+                .map(|_| global_best_pos.clone())
+                .unwrap_or_default(),
             best_value: val,
         });
         // Fix: set best_position correctly
@@ -182,8 +177,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_functions::{sphere, rosenbrock, rastrigin};
-    
+    use crate::test_functions::{rastrigin, rosenbrock, sphere};
 
     #[test]
     fn test_pso_sphere() {
@@ -195,7 +189,11 @@ mod tests {
             ..Default::default()
         };
         let result = particle_swarm(&sphere, 2, &config);
-        assert!(result.f_x < 0.1, "PSO should find sphere minimum, got {}", result.f_x);
+        assert!(
+            result.f_x < 0.1,
+            "PSO should find sphere minimum, got {}",
+            result.f_x
+        );
     }
 
     #[test]
@@ -208,7 +206,11 @@ mod tests {
             ..Default::default()
         };
         let result = particle_swarm(&rosenbrock, 2, &config);
-        assert!(result.f_x < 1.0, "PSO should find good Rosenbrock solution, got {}", result.f_x);
+        assert!(
+            result.f_x < 1.0,
+            "PSO should find good Rosenbrock solution, got {}",
+            result.f_x
+        );
     }
 
     #[test]
@@ -222,7 +224,11 @@ mod tests {
         };
         let result = particle_swarm(&rastrigin, 2, &config);
         // Rastrigin has many local minima; just check we get something reasonable
-        assert!(result.f_x < 10.0, "PSO should find decent Rastrigin solution, got {}", result.f_x);
+        assert!(
+            result.f_x < 10.0,
+            "PSO should find decent Rastrigin solution, got {}",
+            result.f_x
+        );
     }
 
     #[test]

@@ -1,8 +1,8 @@
 //! Constraint handling: penalty methods and barrier methods.
 
+use crate::gradient_descent::{gradient_descent, GradientDescentConfig};
 use nalgebra::DVector;
 use serde::{Deserialize, Serialize};
-use crate::gradient_descent::{gradient_descent, GradientDescentConfig};
 
 /// Constraint types.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -256,11 +256,7 @@ where
     }
 }
 
-fn compute_violation(
-    x: &DVector<f64>,
-    ineq: &[ConstraintFn],
-    eq: &[ConstraintFn],
-) -> f64 {
+fn compute_violation(x: &DVector<f64>, ineq: &[ConstraintFn], eq: &[ConstraintFn]) -> f64 {
     let mut v = 0.0f64;
     for c in ineq {
         let cv = c(x);
@@ -288,7 +284,7 @@ fn compute_violation_ineq(x: &DVector<f64>, ineq: &[ConstraintFn]) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    
+
     use approx::assert_relative_eq;
 
     #[test]
@@ -346,7 +342,11 @@ mod tests {
         // Check we're near the optimal line x+y=1
         let sum = result.x[0] + result.x[1];
         assert!((sum - 1.0).abs() < 0.5, "x+y should be near 1, got {}", sum);
-        assert!(result.f_x < 1.0, "objective should be less than 1, got {}", result.f_x);
+        assert!(
+            result.f_x < 1.0,
+            "objective should be less than 1, got {}",
+            result.f_x
+        );
     }
 
     #[test]
@@ -399,6 +399,9 @@ mod tests {
 
         let x0 = DVector::from_vec(vec![0.5]);
         let result = quadratic_penalty_method(&f, &grad_f, &x0, &[constraint], &[], &config);
-        assert!(result.x[0] <= 1.1, "Should satisfy constraint approximately");
+        assert!(
+            result.x[0] <= 1.1,
+            "Should satisfy constraint approximately"
+        );
     }
 }

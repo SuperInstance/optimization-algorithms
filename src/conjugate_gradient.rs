@@ -1,8 +1,8 @@
 //! Conjugate gradient methods: Fletcher-Reeves and Polak-Ribiere.
 
+use crate::line_search::backtracking_armijo;
 use nalgebra::DVector;
 use serde::{Deserialize, Serialize};
-use crate::line_search::backtracking_armijo;
 
 /// Configuration for conjugate gradient optimization.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -121,7 +121,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_functions::{sphere, sphere_grad, rosenbrock, rosenbrock_grad};
+    use crate::test_functions::{rosenbrock, rosenbrock_grad, sphere, sphere_grad};
     use approx::assert_relative_eq;
 
     #[test]
@@ -132,7 +132,13 @@ mod tests {
             tolerance: 1e-8,
             ..Default::default()
         };
-        let result = conjugate_gradient(&sphere, &sphere_grad, &x0, CGMethod::FletcherReeves, &config);
+        let result = conjugate_gradient(
+            &sphere,
+            &sphere_grad,
+            &x0,
+            CGMethod::FletcherReeves,
+            &config,
+        );
         assert!(result.converged);
         assert_relative_eq!(result.f_x, 0.0, epsilon = 1e-4);
     }
@@ -145,7 +151,8 @@ mod tests {
             tolerance: 1e-8,
             ..Default::default()
         };
-        let result = conjugate_gradient(&sphere, &sphere_grad, &x0, CGMethod::PolakRibiere, &config);
+        let result =
+            conjugate_gradient(&sphere, &sphere_grad, &x0, CGMethod::PolakRibiere, &config);
         assert!(result.converged);
         assert_relative_eq!(result.f_x, 0.0, epsilon = 1e-4);
     }
@@ -158,7 +165,13 @@ mod tests {
             tolerance: 1e-6,
             ..Default::default()
         };
-        let result = conjugate_gradient(&rosenbrock, &rosenbrock_grad, &x0, CGMethod::FletcherReeves, &config);
+        let result = conjugate_gradient(
+            &rosenbrock,
+            &rosenbrock_grad,
+            &x0,
+            CGMethod::FletcherReeves,
+            &config,
+        );
         assert!(result.f_x < 1.0, "Should make progress on Rosenbrock");
     }
 
@@ -170,7 +183,13 @@ mod tests {
             tolerance: 1e-6,
             ..Default::default()
         };
-        let result = conjugate_gradient(&rosenbrock, &rosenbrock_grad, &x0, CGMethod::PolakRibiere, &config);
+        let result = conjugate_gradient(
+            &rosenbrock,
+            &rosenbrock_grad,
+            &x0,
+            CGMethod::PolakRibiere,
+            &config,
+        );
         assert!(result.f_x < 1.0, "Should make progress on Rosenbrock");
     }
 
@@ -183,7 +202,13 @@ mod tests {
             restart_every: 5,
             ..Default::default()
         };
-        let result = conjugate_gradient(&sphere, &sphere_grad, &x0, CGMethod::FletcherReeves, &config);
+        let result = conjugate_gradient(
+            &sphere,
+            &sphere_grad,
+            &x0,
+            CGMethod::FletcherReeves,
+            &config,
+        );
         assert!(result.converged);
     }
 }

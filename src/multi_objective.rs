@@ -1,8 +1,8 @@
 //! Multi-objective optimization: Pareto fronts, NSGA-II basics.
 
 use nalgebra::DVector;
-use serde::{Deserialize, Serialize};
 use rand::Rng;
+use serde::{Deserialize, Serialize};
 
 /// A solution in multi-objective space.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -87,9 +87,9 @@ fn crowding_distance(front: &[usize], solutions: &[Solution], num_objectives: us
             for i in 1..n - 1 {
                 let prev_idx = sorted[i - 1];
                 let next_idx = sorted[i + 1];
-                distances[idx_map[i]] +=
-                    (solutions[next_idx].objectives[obj] - solutions[prev_idx].objectives[obj])
-                        / range;
+                distances[idx_map[i]] += (solutions[next_idx].objectives[obj]
+                    - solutions[prev_idx].objectives[obj])
+                    / range;
             }
         }
     }
@@ -188,11 +188,7 @@ pub struct NSGA2Result {
 }
 
 /// NSGA-II multi-objective optimization.
-pub fn nsga2<F>(
-    objectives: &[F],
-    dim: usize,
-    config: &NSGA2Config,
-) -> NSGA2Result
+pub fn nsga2<F>(objectives: &[F], dim: usize, config: &NSGA2Config) -> NSGA2Result
 where
     F: Fn(&DVector<f64>) -> f64,
 {
@@ -215,7 +211,10 @@ where
         .map(|_| {
             let x = DVector::from_fn(dim, |i, _| rng.gen_range(lb[i]..ub[i]));
             let obj_vals: Vec<f64> = objectives.iter().map(|f| f(&x)).collect();
-            Solution { x, objectives: obj_vals }
+            Solution {
+                x,
+                objectives: obj_vals,
+            }
         })
         .collect();
 
@@ -250,7 +249,10 @@ where
             }
 
             let obj_vals: Vec<f64> = objectives.iter().map(|f| f(&child_x)).collect();
-            offspring.push(Solution { x: child_x, objectives: obj_vals });
+            offspring.push(Solution {
+                x: child_x,
+                objectives: obj_vals,
+            });
         }
 
         // Combine parent + offspring
@@ -309,7 +311,6 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    
 
     #[test]
     fn test_dominance() {
@@ -342,23 +343,50 @@ mod tests {
     #[test]
     fn test_pareto_front_extraction() {
         let solutions = vec![
-            Solution { x: DVector::from_vec(vec![0.0]), objectives: vec![1.0, 4.0] },
-            Solution { x: DVector::from_vec(vec![1.0]), objectives: vec![2.0, 2.0] },
-            Solution { x: DVector::from_vec(vec![2.0]), objectives: vec![4.0, 1.0] },
-            Solution { x: DVector::from_vec(vec![3.0]), objectives: vec![3.0, 3.0] }, // dominated
+            Solution {
+                x: DVector::from_vec(vec![0.0]),
+                objectives: vec![1.0, 4.0],
+            },
+            Solution {
+                x: DVector::from_vec(vec![1.0]),
+                objectives: vec![2.0, 2.0],
+            },
+            Solution {
+                x: DVector::from_vec(vec![2.0]),
+                objectives: vec![4.0, 1.0],
+            },
+            Solution {
+                x: DVector::from_vec(vec![3.0]),
+                objectives: vec![3.0, 3.0],
+            }, // dominated
         ];
         let front = pareto_front(&solutions);
         assert_eq!(front.len(), 3);
-        assert!(!front.contains(&3), "Dominated solution should not be in Pareto front");
+        assert!(
+            !front.contains(&3),
+            "Dominated solution should not be in Pareto front"
+        );
     }
 
     #[test]
     fn test_fast_non_dominated_sort() {
         let solutions = vec![
-            Solution { x: DVector::from_vec(vec![0.0]), objectives: vec![1.0, 4.0] },
-            Solution { x: DVector::from_vec(vec![1.0]), objectives: vec![2.0, 2.0] },
-            Solution { x: DVector::from_vec(vec![2.0]), objectives: vec![4.0, 1.0] },
-            Solution { x: DVector::from_vec(vec![3.0]), objectives: vec![3.0, 3.0] },
+            Solution {
+                x: DVector::from_vec(vec![0.0]),
+                objectives: vec![1.0, 4.0],
+            },
+            Solution {
+                x: DVector::from_vec(vec![1.0]),
+                objectives: vec![2.0, 2.0],
+            },
+            Solution {
+                x: DVector::from_vec(vec![2.0]),
+                objectives: vec![4.0, 1.0],
+            },
+            Solution {
+                x: DVector::from_vec(vec![3.0]),
+                objectives: vec![3.0, 3.0],
+            },
         ];
         let fronts = fast_non_dominated_sort(&solutions);
         assert!(fronts[0].len() >= 3);
@@ -369,10 +397,8 @@ mod tests {
         // Two conflicting objectives: minimize x1 and minimize -x1 (i.e., maximize x1)
         let obj1 = |x: &DVector<f64>| x[0];
         let obj2 = |x: &DVector<f64>| -x[0];
-        let _objectives: Vec<Box<dyn Fn(&DVector<f64>) -> f64>> = vec![
-            Box::new(obj1),
-            Box::new(obj2),
-        ];
+        let _objectives: Vec<Box<dyn Fn(&DVector<f64>) -> f64>> =
+            vec![Box::new(obj1), Box::new(obj2)];
 
         // NSGA2 expects &[F] where F: Fn — use a Vec of closures with same type via wrapper
         // Instead, test with two simple objectives
@@ -380,18 +406,24 @@ mod tests {
             let obj1 = |x: &DVector<f64>| x[0]; // minimize x1
             let obj2 = |x: &DVector<f64>| (x[0] - 1.0).powi(2); // minimize (x1-1)^2
             let objectives = [obj1, obj2];
-            nsga2(&objectives, 1, &NSGA2Config {
-                pop_size: 30,
-                num_generations: 50,
-                lower_bounds: vec![-5.0],
-                upper_bounds: vec![5.0],
-                ..Default::default()
-            })
+            nsga2(
+                &objectives,
+                1,
+                &NSGA2Config {
+                    pop_size: 30,
+                    num_generations: 50,
+                    lower_bounds: vec![-5.0],
+                    upper_bounds: vec![5.0],
+                    ..Default::default()
+                },
+            )
         }
         let result = run_nsga();
         assert!(!result.pareto_front.is_empty());
         // Pareto front should have solutions with different tradeoffs
-        let obj_vals: Vec<(f64, f64)> = result.pareto_front.iter()
+        let obj_vals: Vec<(f64, f64)> = result
+            .pareto_front
+            .iter()
             .map(|s| (s.objectives[0], s.objectives[1]))
             .collect();
         // Verify no solution in front dominates another
@@ -400,7 +432,10 @@ mod tests {
                 if i != j {
                     let si = &result.pareto_front[i];
                     let sj = &result.pareto_front[j];
-                    assert!(!dominates(si, sj), "Pareto front should have no dominated solutions");
+                    assert!(
+                        !dominates(si, sj),
+                        "Pareto front should have no dominated solutions"
+                    );
                 }
             }
         }
@@ -408,9 +443,10 @@ mod tests {
 
     #[test]
     fn test_pareto_front_single_solution() {
-        let solutions = vec![
-            Solution { x: DVector::from_vec(vec![0.0]), objectives: vec![0.0, 0.0] },
-        ];
+        let solutions = vec![Solution {
+            x: DVector::from_vec(vec![0.0]),
+            objectives: vec![0.0, 0.0],
+        }];
         let front = pareto_front(&solutions);
         assert_eq!(front, vec![0]);
     }

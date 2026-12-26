@@ -140,8 +140,8 @@ where
         // Shrink
         for j in 1..n_plus_1 {
             let idx = indices[j];
-            simplex[idx] = &simplex[best_idx]
-                + (&simplex[idx] - &simplex[best_idx]).scale(config.sigma);
+            simplex[idx] =
+                &simplex[best_idx] + (&simplex[idx] - &simplex[best_idx]).scale(config.sigma);
             f_values[idx] = f(&simplex[idx]);
         }
     }
@@ -165,16 +165,21 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_functions::{sphere, rosenbrock, booth};
+    use crate::test_functions::{booth, rosenbrock, sphere};
     use approx::assert_relative_eq;
 
     #[test]
     fn test_nm_sphere() {
         let x0 = DVector::from_vec(vec![5.0, -3.0]);
-        let result = nelder_mead(&sphere, &x0, 1.0, &NelderMeadConfig {
-            tolerance: 1e-10,
-            ..Default::default()
-        });
+        let result = nelder_mead(
+            &sphere,
+            &x0,
+            1.0,
+            &NelderMeadConfig {
+                tolerance: 1e-10,
+                ..Default::default()
+            },
+        );
         assert!(result.f_x < 1e-6);
         assert_relative_eq!(result.x[0], 0.0, epsilon = 1e-3);
         assert_relative_eq!(result.x[1], 0.0, epsilon = 1e-3);
@@ -183,11 +188,16 @@ mod tests {
     #[test]
     fn test_nm_rosenbrock() {
         let x0 = DVector::from_vec(vec![-1.0, 1.0]);
-        let result = nelder_mead(&rosenbrock, &x0, 1.0, &NelderMeadConfig {
-            max_iter: 50000,
-            tolerance: 1e-10,
-            ..Default::default()
-        });
+        let result = nelder_mead(
+            &rosenbrock,
+            &x0,
+            1.0,
+            &NelderMeadConfig {
+                max_iter: 50000,
+                tolerance: 1e-10,
+                ..Default::default()
+            },
+        );
         assert!(result.f_x < 0.01);
     }
 

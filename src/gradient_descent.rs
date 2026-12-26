@@ -247,7 +247,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_functions::{sphere, sphere_grad, rosenbrock, rosenbrock_grad};
+    use crate::test_functions::{rosenbrock, rosenbrock_grad, sphere, sphere_grad};
     use approx::assert_relative_eq;
 
     #[test]
@@ -281,9 +281,7 @@ mod tests {
     #[test]
     fn test_momentum_converges() {
         let x0 = DVector::from_vec(vec![5.0, -5.0]);
-        let result = momentum_gradient_descent(
-            &sphere, &sphere_grad, &x0, 0.1, 0.9, 5000, 1e-8,
-        );
+        let result = momentum_gradient_descent(&sphere, &sphere_grad, &x0, 0.1, 0.9, 5000, 1e-8);
         assert!(result.converged);
         assert_relative_eq!(result.f_x, 0.0, epsilon = 1e-3);
     }
@@ -291,9 +289,7 @@ mod tests {
     #[test]
     fn test_nesterov_converges() {
         let x0 = DVector::from_vec(vec![3.0, 4.0]);
-        let result = nesterov_gradient_descent(
-            &sphere, &sphere_grad, &x0, 0.1, 0.9, 5000, 1e-8,
-        );
+        let result = nesterov_gradient_descent(&sphere, &sphere_grad, &x0, 0.1, 0.9, 5000, 1e-8);
         assert!(result.converged);
         assert_relative_eq!(result.f_x, 0.0, epsilon = 1e-3);
     }

@@ -14,15 +14,15 @@
 //! - **constraints**: Penalty and barrier methods
 //! - **hyperparameter**: Agent configuration tuning
 
-pub mod line_search;
-pub mod gradient_descent;
 pub mod conjugate_gradient;
-pub mod quasi_newton;
-pub mod nelder_mead;
-pub mod simulated_annealing;
-pub mod particle_swarm;
-pub mod multi_objective;
 pub mod constraints;
+pub mod gradient_descent;
 pub mod hyperparameter;
+pub mod line_search;
+pub mod multi_objective;
+pub mod nelder_mead;
+pub mod particle_swarm;
+pub mod quasi_newton;
+pub mod simulated_annealing;
 
 pub mod test_functions;

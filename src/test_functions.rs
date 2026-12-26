@@ -47,7 +47,10 @@ pub fn rosenbrock_grad(x: &DVector<f64>) -> DVector<f64> {
 /// Minimum at origin with value 0.
 pub fn rastrigin(x: &DVector<f64>) -> f64 {
     let n = x.len() as f64;
-    10.0 * n + x.iter().map(|&xi| xi * xi - 10.0 * (2.0 * std::f64::consts::PI * xi).cos()).sum::<f64>()
+    10.0 * n
+        + x.iter()
+            .map(|&xi| xi * xi - 10.0 * (2.0 * std::f64::consts::PI * xi).cos())
+            .sum::<f64>()
 }
 
 /// Rastrigin gradient.
@@ -71,9 +74,9 @@ pub fn quadratic(x: &DVector<f64>, a: &nalgebra::DMatrix<f64>, b: &DVector<f64>)
 pub fn ackley(x: &DVector<f64>) -> f64 {
     let n = x.len() as f64;
     let sum_sq: f64 = x.iter().map(|xi| xi * xi).sum();
-    let sum_cos: f64 = x.iter().map(|&xi| (2.0 * std::f64::consts::PI * xi).cos()).sum();
-    -20.0 * (-0.2 * (sum_sq / n).sqrt()).exp()
-        - (sum_cos / n).exp()
-        + 20.0
-        + std::f64::consts::E
+    let sum_cos: f64 = x
+        .iter()
+        .map(|&xi| (2.0 * std::f64::consts::PI * xi).cos())
+        .sum();
+    -20.0 * (-0.2 * (sum_sq / n).sqrt()).exp() - (sum_cos / n).exp() + 20.0 + std::f64::consts::E
 }

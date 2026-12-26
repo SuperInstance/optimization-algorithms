@@ -1,8 +1,8 @@
 //! Simulated annealing optimization.
 
 use nalgebra::DVector;
-use serde::{Deserialize, Serialize};
 use rand::Rng;
+use serde::{Deserialize, Serialize};
 
 /// Temperature schedule for simulated annealing.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -63,15 +63,9 @@ pub struct SAResult {
 /// Compute temperature at iteration k.
 fn temperature(schedule: &TemperatureSchedule, t0: f64, k: usize) -> f64 {
     match schedule {
-        TemperatureSchedule::Exponential { cooling_rate } => {
-            t0 * cooling_rate.powi(k as i32)
-        }
-        TemperatureSchedule::Linear { rate } => {
-            (t0 - k as f64 * rate).max(0.0)
-        }
-        TemperatureSchedule::Logarithmic => {
-            t0 / (1.0 + k as f64)
-        }
+        TemperatureSchedule::Exponential { cooling_rate } => t0 * cooling_rate.powi(k as i32),
+        TemperatureSchedule::Linear { rate } => (t0 - k as f64 * rate).max(0.0),
+        TemperatureSchedule::Logarithmic => t0 / (1.0 + k as f64),
     }
 }
 
@@ -87,11 +81,7 @@ pub fn acceptance_probability(current_energy: f64, new_energy: f64, temperature:
 }
 
 /// Simulated annealing optimization.
-pub fn simulated_annealing<F>(
-    f: &F,
-    x0: &DVector<f64>,
-    config: &SAConfig,
-) -> SAResult
+pub fn simulated_annealing<F>(f: &F, x0: &DVector<f64>, config: &SAConfig) -> SAResult
 where
     F: Fn(&DVector<f64>) -> f64,
 {
@@ -165,11 +155,17 @@ mod tests {
             max_iter: 100000,
             iter_per_temp: 20,
             step_size: 1.0,
-            schedule: TemperatureSchedule::Exponential { cooling_rate: 0.999 },
+            schedule: TemperatureSchedule::Exponential {
+                cooling_rate: 0.999,
+            },
             ..Default::default()
         };
         let result = simulated_annealing(&sphere, &x0, &config);
-        assert!(result.f_x < 1.0, "SA should find near minimum, got {}", result.f_x);
+        assert!(
+            result.f_x < 1.0,
+            "SA should find near minimum, got {}",
+            result.f_x
+        );
     }
 
     #[test]
@@ -195,7 +191,10 @@ mod tests {
     fn test_sa_acceptance_probability_high_temp() {
         let prob_high = acceptance_probability(5.0, 10.0, 100.0);
         let prob_low = acceptance_probability(5.0, 10.0, 1.0);
-        assert!(prob_high > prob_low, "Higher temp should give higher acceptance");
+        assert!(
+            prob_high > prob_low,
+            "Higher temp should give higher acceptance"
+        );
     }
 
     #[test]
@@ -208,7 +207,9 @@ mod tests {
             step_size: 0.5,
             lower_bounds: Some(vec![-5.0, -5.0]),
             upper_bounds: Some(vec![5.0, 5.0]),
-            schedule: TemperatureSchedule::Exponential { cooling_rate: 0.999 },
+            schedule: TemperatureSchedule::Exponential {
+                cooling_rate: 0.999,
+            },
             ..Default::default()
         };
         let result = simulated_annealing(&sphere, &x0, &config);
@@ -218,10 +219,18 @@ mod tests {
     #[test]
     fn test_sa_temperature_schedules() {
         // Verify schedule functions
-        let t = temperature(&TemperatureSchedule::Exponential { cooling_rate: 0.99 }, 100.0, 0);
+        let t = temperature(
+            &TemperatureSchedule::Exponential { cooling_rate: 0.99 },
+            100.0,
+            0,
+        );
         assert_relative_eq!(t, 100.0);
 
-        let t = temperature(&TemperatureSchedule::Exponential { cooling_rate: 0.99 }, 100.0, 1);
+        let t = temperature(
+            &TemperatureSchedule::Exponential { cooling_rate: 0.99 },
+            100.0,
+            1,
+        );
         assert_relative_eq!(t, 99.0);
 
         let t = temperature(&TemperatureSchedule::Linear { rate: 1.0 }, 100.0, 50);
