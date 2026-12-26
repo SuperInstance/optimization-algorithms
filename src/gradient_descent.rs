@@ -75,7 +75,14 @@ where
         let g = grad(&eval_point);
         let grad_norm = g.norm();
 
-        if grad_norm < config.tolerance {
+        // With Nesterov the gradient is taken ahead of x, so check x itself.
+        let grad_norm = if grad_norm < config.tolerance && config.nesterov {
+            grad(&x).norm()
+        } else {
+            grad_norm
+        };
+
+        if !x0.is_empty() && grad_norm < config.tolerance {
             return OptimizationResult {
                 f_x: f(&x),
                 x,
@@ -89,7 +96,7 @@ where
             velocity = velocity.scale(config.momentum) - g.scale(config.learning_rate);
             x = &x + &velocity;
         } else {
-            x = x - g.scale(config.learning_rate);
+            x -= g.scale(config.learning_rate);
         }
     }
 
@@ -99,6 +106,17 @@ where
         x,
         iterations,
         grad_norm: g.norm(),
+        converged: false,
+    }
+}
+
+/// The result for input that cannot be optimized.
+fn rejected(x0: &DVector<f64>) -> OptimizationResult {
+    OptimizationResult {
+        x: x0.clone(),
+        f_x: f64::NAN,
+        iterations: 0,
+        grad_norm: f64::NAN,
         converged: false,
     }
 }
@@ -119,24 +137,29 @@ where
     let mut velocity = DVector::zeros(x.len());
     let mut iterations = 0;
     let mut rng = rand::thread_rng();
+    if num_samples == 0 || x0.is_empty() {
+        return rejected(x0);
+    }
 
     for i in 0..config.max_iter {
         iterations = i + 1;
         let sample_idx = rand::Rng::gen_range(&mut rng, 0..num_samples);
         let g = grad_fn(&x, sample_idx);
 
-        if config.nesterov && config.momentum > 0.0 {
-            velocity = velocity.scale(config.momentum) - g.scale(config.learning_rate);
-            x = &x + &velocity;
-        } else if config.momentum > 0.0 {
+        if config.momentum > 0.0 {
             velocity = velocity.scale(config.momentum) - g.scale(config.learning_rate);
             x = &x + &velocity;
         } else {
-            x = x - g.scale(config.learning_rate);
+            x -= g.scale(config.learning_rate);
         }
     }
 
-    let g_full = grad_fn(&x, 0); // Use sample 0 as proxy for full gradient norm
+    // The full gradient is the mean over every sample.
+    let mut g_full = DVector::zeros(x.len());
+    for sample in 0..num_samples {
+        g_full += grad_fn(&x, sample);
+    }
+    g_full /= num_samples as f64;
     OptimizationResult {
         f_x: f(&x),
         x,
@@ -163,6 +186,9 @@ where
     let mut velocity = DVector::zeros(x.len());
     let mut iterations = 0;
     let mut rng = rand::thread_rng();
+    if num_samples == 0 || batch_size == 0 || x0.is_empty() {
+        return rejected(x0);
+    }
 
     for i in 0..config.max_iter {
         iterations = i + 1;
@@ -179,7 +205,7 @@ where
             velocity = velocity.scale(config.momentum) - g.scale(config.learning_rate);
             x = &x + &velocity;
         } else {
-            x = x - g.scale(config.learning_rate);
+            x -= g.scale(config.learning_rate);
         }
     }
 
@@ -247,7 +273,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_functions::{sphere, sphere_grad, rosenbrock, rosenbrock_grad};
+    use crate::test_functions::{rosenbrock, rosenbrock_grad, sphere, sphere_grad};
     use approx::assert_relative_eq;
 
     #[test]
@@ -281,9 +307,7 @@ mod tests {
     #[test]
     fn test_momentum_converges() {
         let x0 = DVector::from_vec(vec![5.0, -5.0]);
-        let result = momentum_gradient_descent(
-            &sphere, &sphere_grad, &x0, 0.1, 0.9, 5000, 1e-8,
-        );
+        let result = momentum_gradient_descent(&sphere, &sphere_grad, &x0, 0.1, 0.9, 5000, 1e-8);
         assert!(result.converged);
         assert_relative_eq!(result.f_x, 0.0, epsilon = 1e-3);
     }
@@ -291,9 +315,7 @@ mod tests {
     #[test]
     fn test_nesterov_converges() {
         let x0 = DVector::from_vec(vec![3.0, 4.0]);
-        let result = nesterov_gradient_descent(
-            &sphere, &sphere_grad, &x0, 0.1, 0.9, 5000, 1e-8,
-        );
+        let result = nesterov_gradient_descent(&sphere, &sphere_grad, &x0, 0.1, 0.9, 5000, 1e-8);
         assert!(result.converged);
         assert_relative_eq!(result.f_x, 0.0, epsilon = 1e-3);
     }

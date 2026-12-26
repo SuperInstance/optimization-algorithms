@@ -37,7 +37,7 @@ where
     let mut f2 = f(&(x0 + &d.scale(x2)));
     func_evals += 2;
 
-    while (b - a).abs() > tol {
+    while (b - a).abs() > tol && func_evals < 200 {
         if f1 < f2 {
             b = x2;
             x2 = x1;
@@ -130,8 +130,19 @@ where
 
         if f_new > fx + c1 * alpha * slope0 || (f_new >= f_prev && func_evals > 2) {
             return zoom(
-                f, grad_fn, x, d, c1, c2, alpha_prev, alpha, f_prev, f_new,
-                slope0, &mut func_evals, max_iter,
+                f,
+                grad_fn,
+                x,
+                d,
+                c1,
+                c2,
+                alpha_prev,
+                alpha,
+                f_prev,
+                f_new,
+                slope0,
+                &mut func_evals,
+                max_iter,
             );
         }
 
@@ -145,8 +156,19 @@ where
 
         if slope_new >= 0.0 {
             return zoom(
-                f, grad_fn, x, d, c1, c2, alpha, alpha_prev, f_new, f_prev,
-                slope0, &mut func_evals, max_iter,
+                f,
+                grad_fn,
+                x,
+                d,
+                c1,
+                c2,
+                alpha,
+                alpha_prev,
+                f_new,
+                f_prev,
+                slope0,
+                &mut func_evals,
+                max_iter,
             );
         }
 
@@ -158,6 +180,7 @@ where
     LineSearchResult { alpha, func_evals }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn zoom<F, G>(
     f: &F,
     grad_fn: &G,
@@ -192,7 +215,10 @@ where
             let slope_new = grad_new.dot(d);
 
             if slope_new.abs() <= -c2 * slope0 {
-                return LineSearchResult { alpha, func_evals: *func_evals };
+                return LineSearchResult {
+                    alpha,
+                    func_evals: *func_evals,
+                };
             }
 
             if slope_new * (hi - lo) >= 0.0 {
@@ -207,7 +233,10 @@ where
     }
 
     let alpha = (lo + hi) / 2.0;
-    LineSearchResult { alpha, func_evals: *func_evals }
+    LineSearchResult {
+        alpha,
+        func_evals: *func_evals,
+    }
 }
 
 /// Strong Wolfe conditions line search (curvature condition uses absolute value).
@@ -290,7 +319,10 @@ mod tests {
         let f_new = sphere(&x_new);
         let f0 = sphere(&x0);
         let slope = grad.dot(&d);
-        assert!(f_new <= f0 + 1e-4 * result.alpha * slope, "Armijo condition violated");
+        assert!(
+            f_new <= f0 + 1e-4 * result.alpha * slope,
+            "Armijo condition violated"
+        );
     }
 
     #[test]
@@ -308,9 +340,7 @@ mod tests {
         let x0 = DVector::from_vec(vec![3.0, -2.0]);
         let grad = sphere_grad(&x0);
         let d = -&grad;
-        let result = wolfe_conditions(
-            &sphere, &sphere_grad, &x0, &d, 1e-4, 0.9, 100,
-        );
+        let result = wolfe_conditions(&sphere, &sphere_grad, &x0, &d, 1e-4, 0.9, 100);
 
         let x_new = &x0 + &d.scale(result.alpha);
         let f_new = sphere(&x_new);
@@ -331,9 +361,7 @@ mod tests {
         let x0 = DVector::from_vec(vec![2.0, 3.0]);
         let grad = sphere_grad(&x0);
         let d = -&grad;
-        let result = strong_wolfe(
-            &sphere, &sphere_grad, &x0, &d, 1e-4, 0.9, 100,
-        );
+        let result = strong_wolfe(&sphere, &sphere_grad, &x0, &d, 1e-4, 0.9, 100);
 
         let x_new = &x0 + &d.scale(result.alpha);
         let grad_new = sphere_grad(&x_new);

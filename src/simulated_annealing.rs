@@ -1,8 +1,8 @@
 //! Simulated annealing optimization.
 
 use nalgebra::DVector;
-use serde::{Deserialize, Serialize};
 use rand::Rng;
+use serde::{Deserialize, Serialize};
 
 /// Temperature schedule for simulated annealing.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -63,15 +63,9 @@ pub struct SAResult {
 /// Compute temperature at iteration k.
 fn temperature(schedule: &TemperatureSchedule, t0: f64, k: usize) -> f64 {
     match schedule {
-        TemperatureSchedule::Exponential { cooling_rate } => {
-            t0 * cooling_rate.powi(k as i32)
-        }
-        TemperatureSchedule::Linear { rate } => {
-            (t0 - k as f64 * rate).max(0.0)
-        }
-        TemperatureSchedule::Logarithmic => {
-            t0 / (1.0 + k as f64)
-        }
+        TemperatureSchedule::Exponential { cooling_rate } => t0 * cooling_rate.powi(k as i32),
+        TemperatureSchedule::Linear { rate } => (t0 - k as f64 * rate).max(0.0),
+        TemperatureSchedule::Logarithmic => t0 / (k as f64 + std::f64::consts::E).ln(),
     }
 }
 
@@ -87,11 +81,7 @@ pub fn acceptance_probability(current_energy: f64, new_energy: f64, temperature:
 }
 
 /// Simulated annealing optimization.
-pub fn simulated_annealing<F>(
-    f: &F,
-    x0: &DVector<f64>,
-    config: &SAConfig,
-) -> SAResult
+pub fn simulated_annealing<F>(f: &F, x0: &DVector<f64>, config: &SAConfig) -> SAResult
 where
     F: Fn(&DVector<f64>) -> f64,
 {
@@ -103,6 +93,20 @@ where
     let mut best_x = current_x.clone();
     let mut best_f = current_f;
     let mut temp = config.initial_temp;
+    let fits = |b: &Option<Vec<f64>>| b.as_ref().is_none_or(|v| v.len() == n);
+    let ordered = match (&config.lower_bounds, &config.upper_bounds) {
+        (Some(l), Some(u)) => l.iter().zip(u).all(|(a, b)| a <= b),
+        _ => true,
+    };
+    let bounds_ok = fits(&config.lower_bounds) && fits(&config.upper_bounds) && ordered;
+    if n == 0 || config.iter_per_temp == 0 || !bounds_ok {
+        return SAResult {
+            x: best_x,
+            f_x: f64::NAN,
+            iterations: 0,
+            final_temp: temp,
+        };
+    }
     let mut iterations = 0;
     let mut k = 0;
 
@@ -125,13 +129,18 @@ where
             }
 
             let neighbor_f = f(&neighbor);
-            let prob = acceptance_probability(current_f, neighbor_f, temp);
+            // Leave a NaN start for any number.
+            let prob = if current_f.is_nan() && !neighbor_f.is_nan() {
+                1.0
+            } else {
+                acceptance_probability(current_f, neighbor_f, temp)
+            };
 
             if rng.gen::<f64>() < prob {
                 current_x = neighbor;
                 current_f = neighbor_f;
 
-                if current_f < best_f {
+                if current_f < best_f || best_f.is_nan() {
                     best_x = current_x.clone();
                     best_f = current_f;
                 }
@@ -165,11 +174,17 @@ mod tests {
             max_iter: 100000,
             iter_per_temp: 20,
             step_size: 1.0,
-            schedule: TemperatureSchedule::Exponential { cooling_rate: 0.999 },
+            schedule: TemperatureSchedule::Exponential {
+                cooling_rate: 0.999,
+            },
             ..Default::default()
         };
         let result = simulated_annealing(&sphere, &x0, &config);
-        assert!(result.f_x < 1.0, "SA should find near minimum, got {}", result.f_x);
+        assert!(
+            result.f_x < 1.0,
+            "SA should find near minimum, got {}",
+            result.f_x
+        );
     }
 
     #[test]
@@ -195,7 +210,10 @@ mod tests {
     fn test_sa_acceptance_probability_high_temp() {
         let prob_high = acceptance_probability(5.0, 10.0, 100.0);
         let prob_low = acceptance_probability(5.0, 10.0, 1.0);
-        assert!(prob_high > prob_low, "Higher temp should give higher acceptance");
+        assert!(
+            prob_high > prob_low,
+            "Higher temp should give higher acceptance"
+        );
     }
 
     #[test]
@@ -208,7 +226,9 @@ mod tests {
             step_size: 0.5,
             lower_bounds: Some(vec![-5.0, -5.0]),
             upper_bounds: Some(vec![5.0, 5.0]),
-            schedule: TemperatureSchedule::Exponential { cooling_rate: 0.999 },
+            schedule: TemperatureSchedule::Exponential {
+                cooling_rate: 0.999,
+            },
             ..Default::default()
         };
         let result = simulated_annealing(&sphere, &x0, &config);
@@ -218,16 +238,33 @@ mod tests {
     #[test]
     fn test_sa_temperature_schedules() {
         // Verify schedule functions
-        let t = temperature(&TemperatureSchedule::Exponential { cooling_rate: 0.99 }, 100.0, 0);
+        let t = temperature(
+            &TemperatureSchedule::Exponential { cooling_rate: 0.99 },
+            100.0,
+            0,
+        );
         assert_relative_eq!(t, 100.0);
 
-        let t = temperature(&TemperatureSchedule::Exponential { cooling_rate: 0.99 }, 100.0, 1);
+        let t = temperature(
+            &TemperatureSchedule::Exponential { cooling_rate: 0.99 },
+            100.0,
+            1,
+        );
         assert_relative_eq!(t, 99.0);
 
         let t = temperature(&TemperatureSchedule::Linear { rate: 1.0 }, 100.0, 50);
         assert_relative_eq!(t, 50.0);
 
         let t = temperature(&TemperatureSchedule::Logarithmic, 100.0, 9);
-        assert_relative_eq!(t, 10.0);
+        // t0 / ln(k + e); 0.1.0 expected t0 / (1 + k) here.
+        assert_relative_eq!(t, 100.0 / (9.0 + std::f64::consts::E).ln());
+    }
+
+    #[test]
+    fn logarithmic_cooling_follows_t0_over_ln() {
+        for k in [0, 1, 10, 1000] {
+            let want = 5.0 / (k as f64 + std::f64::consts::E).ln();
+            assert_eq!(temperature(&TemperatureSchedule::Logarithmic, 5.0, k), want);
+        }
     }
 }

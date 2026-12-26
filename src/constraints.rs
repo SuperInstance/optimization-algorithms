@@ -1,8 +1,9 @@
 //! Constraint handling: penalty methods and barrier methods.
 
+use crate::gradient_descent::GradientDescentConfig;
+use crate::quasi_newton::{bfgs, BFGSConfig};
 use nalgebra::DVector;
 use serde::{Deserialize, Serialize};
-use crate::gradient_descent::{gradient_descent, GradientDescentConfig};
 
 /// Constraint types.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -58,10 +59,51 @@ pub struct ConstrainedResult {
     pub converged: bool,
 }
 
+/// Central-difference gradient of a constraint.
+fn constraint_gradient(c: &ConstraintFn, x: &DVector<f64>) -> DVector<f64> {
+    DVector::from_fn(x.len(), |i, _| {
+        let h = 6e-6 * x[i].abs().max(1.0);
+        let (mut xp, mut xm) = (x.clone(), x.clone());
+        xp[i] += h;
+        xm[i] -= h;
+        (c(&xp) - c(&xm)) / (xp[i] - xm[i])
+    })
+}
+
+/// Minimize the penalty or barrier function with BFGS. The fixed step of
+/// plain gradient descent diverges once the weight grows.
+fn inner_minimize<F, G>(f: &F, grad: &G, x: &DVector<f64>, config: &PenaltyConfig) -> DVector<f64>
+where
+    F: Fn(&DVector<f64>) -> f64,
+    G: Fn(&DVector<f64>) -> DVector<f64>,
+{
+    let bfgs_config = BFGSConfig {
+        max_iter: config.inner_config.max_iter,
+        tolerance: config.inner_config.tolerance,
+        ..Default::default()
+    };
+    bfgs(f, grad, x, &bfgs_config).x
+}
+
+/// Is the gradient of the Lagrangian small next to the gradient of `f`?
+fn stationary(residual: &DVector<f64>, grad_f: &DVector<f64>) -> bool {
+    residual.norm() <= 1e-4 * (1.0 + grad_f.norm())
+}
+
+fn valid(x0: &DVector<f64>, config: &PenaltyConfig) -> bool {
+    !x0.is_empty()
+        && x0.iter().all(|v| v.is_finite())
+        && config.mu_init > 0.0
+        && config.mu_factor > 1.0
+        && config.constraint_tol > 0.0
+}
+
 /// Quadratic penalty method for constrained optimization.
 ///
-/// Minimizes f(x) + (mu/2) * sum(max(0, g_i(x))^2) for inequality constraints
-/// and f(x) + (mu/2) * sum(h_j(x)^2) for equality constraints.
+/// `converged` means the constraints hold to `constraint_tol` and the KKT
+/// stationarity condition holds. For a convex problem that is the minimum;
+/// otherwise it is a stationary point. `inner_config.learning_rate` and the
+/// momentum settings are not used.
 pub fn quadratic_penalty_method<F, G>(
     f: &F,
     grad_f: &G,
@@ -76,101 +118,63 @@ where
 {
     let mut x = x0.clone();
     let mut mu = config.mu_init;
+    let mut converged = false;
+    let mut outer_iterations = 0;
 
-    for outer_iter in 0..config.max_outer_iter {
-        // Build penalized objective and gradient
-        let mu_capture = mu;
-        let ineq = inequality_constraints
-            .iter()
-            .map(|c| c as &dyn Fn(&DVector<f64>) -> f64)
-            .collect::<Vec<_>>();
-        let eq = equality_constraints
-            .iter()
-            .map(|c| c as &dyn Fn(&DVector<f64>) -> f64)
-            .collect::<Vec<_>>();
-
+    while valid(x0, config) && outer_iterations < config.max_outer_iter && !converged {
+        outer_iterations += 1;
         let penalized_f = |x: &DVector<f64>| -> f64 {
             let mut val = f(x);
-            for c in &ineq {
+            for c in inequality_constraints {
                 let cv = c(x);
-                if cv > 0.0 {
-                    val += 0.5 * mu_capture * cv * cv;
+                if cv.is_nan() || cv > 0.0 {
+                    val += 0.5 * mu * cv * cv;
                 }
             }
-            for c in &eq {
+            for c in equality_constraints {
                 let cv = c(x);
-                val += 0.5 * mu_capture * cv * cv;
+                val += 0.5 * mu * cv * cv;
             }
             val
         };
-
         let penalized_grad = |x: &DVector<f64>| -> DVector<f64> {
             let mut g = grad_f(x);
-            for c in &ineq {
+            for c in inequality_constraints {
                 let cv = c(x);
-                if cv > 0.0 {
-                    // Numerical gradient for penalty term
-                    let eps = 1e-8;
-                    for i in 0..x.len() {
-                        let mut xp = x.clone();
-                        let mut xm = x.clone();
-                        xp[i] += eps;
-                        xm[i] -= eps;
-                        let fp = c(&xp);
-                        let fm = c(&xm);
-                        let dc = (fp - fm) / (2.0 * eps);
-                        g[i] += mu_capture * cv * dc;
-                    }
+                if cv.is_nan() || cv > 0.0 {
+                    g += constraint_gradient(c, x) * (mu * cv);
                 }
             }
-            for c in &eq {
-                let cv = c(x);
-                let eps = 1e-8;
-                for i in 0..x.len() {
-                    let mut xp = x.clone();
-                    let mut xm = x.clone();
-                    xp[i] += eps;
-                    xm[i] -= eps;
-                    let fp = c(&xp);
-                    let fm = c(&xm);
-                    let dc = (fp - fm) / (2.0 * eps);
-                    g[i] += mu_capture * cv * dc;
-                }
+            for c in equality_constraints {
+                g += constraint_gradient(c, x) * (mu * c(x));
             }
             g
         };
 
-        let result = gradient_descent(&penalized_f, &penalized_grad, &x, &config.inner_config);
-        x = result.x;
+        x = inner_minimize(&penalized_f, &penalized_grad, &x, config);
 
-        // Check constraint satisfaction
-        let violation = compute_violation(&x, inequality_constraints, equality_constraints);
-        if violation < config.constraint_tol {
-            return ConstrainedResult {
-                f_x: f(&x),
-                x,
-                constraint_violation: violation,
-                outer_iterations: outer_iter + 1,
-                converged: true,
-            };
-        }
-
+        // At x the multipliers are mu * max(0, g) and mu * h, so the gradient
+        // of the Lagrangian is the gradient of the penalized function.
+        converged = compute_violation(&x, inequality_constraints, equality_constraints)
+            < config.constraint_tol
+            && stationary(&penalized_grad(&x), &grad_f(&x));
         mu *= config.mu_factor;
     }
 
-    let violation = compute_violation(&x, inequality_constraints, equality_constraints);
     ConstrainedResult {
         f_x: f(&x),
+        constraint_violation: compute_violation(&x, inequality_constraints, equality_constraints),
         x,
-        constraint_violation: violation,
-        outer_iterations: config.max_outer_iter,
-        converged: false,
+        outer_iterations,
+        converged,
     }
 }
 
-/// Log-barrier method for inequality-constrained optimization.
+/// Log-barrier method for inequality constraints.
 ///
-/// Minimizes f(x) - (1/t) * sum(log(-g_i(x))) where g_i(x) <= 0.
+/// Needs a strictly feasible `x0` (every `g(x0) < 0`); otherwise it returns at
+/// once with `converged: false`. `converged` means the gap bound `m / t` is
+/// below `constraint_tol` and the KKT stationarity condition holds.
 pub fn barrier_method<F, G>(
     f: &F,
     grad_f: &G,
@@ -183,112 +187,61 @@ where
     G: Fn(&DVector<f64>) -> DVector<f64>,
 {
     let mut x = x0.clone();
-    let mut t = 1.0;
-    let mu_barrier = config.mu_factor;
+    let mut t: f64 = 1.0;
+    let mut converged = false;
+    let mut outer_iterations = 0;
+    let start_ok = valid(x0, config) && inequality_constraints.iter().all(|c| c(x0) < 0.0);
 
-    for outer_iter in 0..config.max_outer_iter {
-        let t_capture = t;
-        let ineq = inequality_constraints
-            .iter()
-            .map(|c| c as &dyn Fn(&DVector<f64>) -> f64)
-            .collect::<Vec<_>>();
-
+    while start_ok && outer_iterations < config.max_outer_iter && !converged {
+        outer_iterations += 1;
         let barrier_f = |x: &DVector<f64>| -> f64 {
             let mut val = f(x);
-            for c in &ineq {
+            for c in inequality_constraints {
                 let cv = c(x);
-                if cv >= 0.0 {
+                if cv.is_nan() || cv >= 0.0 {
                     return f64::INFINITY; // Outside feasible region
                 }
-                val -= (1.0 / t_capture) * cv.abs().ln();
+                val -= (-cv).ln() / t;
             }
             val
         };
-
         let barrier_grad = |x: &DVector<f64>| -> DVector<f64> {
             let mut g = grad_f(x);
-            let eps = 1e-8;
-            for c in &ineq {
-                let cv = c(x);
-                if cv < 0.0 {
-                    for i in 0..x.len() {
-                        let mut xp = x.clone();
-                        let mut xm = x.clone();
-                        xp[i] += eps;
-                        xm[i] -= eps;
-                        let cvp = c(&xp);
-                        let cvm = c(&xm);
-                        if cvp < 0.0 && cvm < 0.0 {
-                            let d_log = (cvp.abs().ln() - cvm.abs().ln()) / (2.0 * eps);
-                            g[i] -= (1.0 / t_capture) * d_log;
-                        }
-                    }
-                }
+            for c in inequality_constraints {
+                g += constraint_gradient(c, x) / (t * -c(x));
             }
             g
         };
 
-        let result = gradient_descent(&barrier_f, &barrier_grad, &x, &config.inner_config);
-        x = result.x;
+        x = inner_minimize(&barrier_f, &barrier_grad, &x, config);
 
         let duality_gap = inequality_constraints.len() as f64 / t;
-        if duality_gap < config.constraint_tol {
-            let violation = compute_violation_ineq(&x, inequality_constraints);
-            return ConstrainedResult {
-                f_x: f(&x),
-                x,
-                constraint_violation: violation,
-                outer_iterations: outer_iter + 1,
-                converged: true,
-            };
-        }
-
-        t *= mu_barrier;
+        converged =
+            duality_gap < config.constraint_tol && stationary(&barrier_grad(&x), &grad_f(&x));
+        t *= config.mu_factor;
     }
 
-    let violation = compute_violation_ineq(&x, inequality_constraints);
     ConstrainedResult {
         f_x: f(&x),
+        constraint_violation: compute_violation(&x, inequality_constraints, &[]),
         x,
-        constraint_violation: violation,
-        outer_iterations: config.max_outer_iter,
-        converged: false,
+        outer_iterations,
+        converged,
     }
 }
 
-fn compute_violation(
-    x: &DVector<f64>,
-    ineq: &[ConstraintFn],
-    eq: &[ConstraintFn],
-) -> f64 {
-    let mut v = 0.0f64;
-    for c in ineq {
-        let cv = c(x);
-        if cv > 0.0 {
-            v += cv;
-        }
-    }
-    for c in eq {
-        v += c(x).abs();
-    }
-    v
-}
-
-fn compute_violation_ineq(x: &DVector<f64>, ineq: &[ConstraintFn]) -> f64 {
-    let mut v = 0.0f64;
-    for c in ineq {
-        let cv = c(x);
-        if cv > 0.0 {
-            v += cv;
-        }
-    }
-    v
+/// Total violation. A NaN constraint value counts as an infinite violation.
+fn compute_violation(x: &DVector<f64>, ineq: &[ConstraintFn], eq: &[ConstraintFn]) -> f64 {
+    let broken = |v: f64| if v.is_nan() { f64::INFINITY } else { v };
+    let above: f64 = ineq.iter().map(|c| broken(c(x)).max(0.0)).sum();
+    let apart: f64 = eq.iter().map(|c| broken(c(x).abs())).sum();
+    above + apart
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    
+
     use approx::assert_relative_eq;
 
     #[test]
@@ -346,7 +299,11 @@ mod tests {
         // Check we're near the optimal line x+y=1
         let sum = result.x[0] + result.x[1];
         assert!((sum - 1.0).abs() < 0.5, "x+y should be near 1, got {}", sum);
-        assert!(result.f_x < 1.0, "objective should be less than 1, got {}", result.f_x);
+        assert!(
+            result.f_x < 1.0,
+            "objective should be less than 1, got {}",
+            result.f_x
+        );
     }
 
     #[test]
@@ -399,6 +356,9 @@ mod tests {
 
         let x0 = DVector::from_vec(vec![0.5]);
         let result = quadratic_penalty_method(&f, &grad_f, &x0, &[constraint], &[], &config);
-        assert!(result.x[0] <= 1.1, "Should satisfy constraint approximately");
+        assert!(
+            result.x[0] <= 1.1,
+            "Should satisfy constraint approximately"
+        );
     }
 }

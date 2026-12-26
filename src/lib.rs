@@ -14,15 +14,44 @@
 //! - **constraints**: Penalty and barrier methods
 //! - **hyperparameter**: Agent configuration tuning
 
-pub mod line_search;
-pub mod gradient_descent;
 pub mod conjugate_gradient;
-pub mod quasi_newton;
-pub mod nelder_mead;
-pub mod simulated_annealing;
-pub mod particle_swarm;
-pub mod multi_objective;
 pub mod constraints;
+pub mod gradient_descent;
 pub mod hyperparameter;
+pub mod line_search;
+pub mod multi_objective;
+pub mod nelder_mead;
+pub mod particle_swarm;
+pub mod quasi_newton;
+pub mod simulated_annealing;
 
 pub mod test_functions;
+
+use nalgebra::DVector;
+
+/// No point one step `h` away along any axis (inside `bounds`) is finite and
+/// lower than `x`, and none is NaN. A cheap check against claiming
+/// convergence where the function still goes down.
+fn no_better_neighbour<F: Fn(&DVector<f64>) -> f64>(
+    f: &F,
+    x: &DVector<f64>,
+    steps: &[f64],
+    bounds: Option<(&[f64], &[f64])>,
+) -> bool {
+    let best = f(x);
+    if !best.is_finite() {
+        return false;
+    }
+    let slack = 1e-12 * (1.0 + best.abs());
+    (0..x.len()).all(|i| {
+        [-steps[i], steps[i]].iter().all(|&h| {
+            let mut y = x.clone();
+            y[i] += h;
+            if let Some((lower, upper)) = bounds {
+                y[i] = y[i].clamp(lower[i], upper[i]);
+            }
+            let value = f(&y);
+            !value.is_nan() && value >= best - slack
+        })
+    })
+}
