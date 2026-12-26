@@ -60,6 +60,7 @@ fn crowding_distance(front: &[usize], solutions: &[Solution], num_objectives: us
 
     let mut distances = vec![0.0; n];
 
+    #[allow(clippy::needless_range_loop)] // obj indexes each solution, not one slice
     for obj in 0..num_objectives {
         // Sort front by objective value
         // Positions in `front`, ordered by this objective.
