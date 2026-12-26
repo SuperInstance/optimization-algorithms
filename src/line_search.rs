@@ -37,7 +37,7 @@ where
     let mut f2 = f(&(x0 + &d.scale(x2)));
     func_evals += 2;
 
-    while (b - a).abs() > tol {
+    while (b - a).abs() > tol && func_evals < 200 {
         if f1 < f2 {
             b = x2;
             x2 = x1;
@@ -180,6 +180,7 @@ where
     LineSearchResult { alpha, func_evals }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn zoom<F, G>(
     f: &F,
     grad_fn: &G,

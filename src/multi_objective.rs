@@ -62,34 +62,18 @@ fn crowding_distance(front: &[usize], solutions: &[Solution], num_objectives: us
 
     for obj in 0..num_objectives {
         // Sort front by objective value
-        let mut sorted: Vec<usize> = front.to_vec();
-        sorted.sort_by(|&a, &b| {
-            solutions[a].objectives[obj]
-                .partial_cmp(&solutions[b].objectives[obj])
-                .unwrap()
-        });
+        // Positions in `front`, ordered by this objective.
+        let mut order: Vec<usize> = (0..n).collect();
+        let value = |pos: usize| solutions[front[pos]].objectives[obj];
+        order.sort_by(|&a, &b| value(a).total_cmp(&value(b)));
 
-        let min_val = solutions[sorted[0]].objectives[obj];
-        let max_val = solutions[sorted[n - 1]].objectives[obj];
-        let range = max_val - min_val;
+        let range = value(order[n - 1]) - value(order[0]);
+        distances[order[0]] = f64::INFINITY;
+        distances[order[n - 1]] = f64::INFINITY;
 
-        // Find index mapping
-        let mut idx_map = vec![0usize; n];
-        for (rank, &sol_idx) in sorted.iter().enumerate() {
-            let pos_in_front = front.iter().position(|&x| x == sol_idx).unwrap();
-            idx_map[pos_in_front] = rank;
-        }
-
-        distances[0] = f64::INFINITY;
-        distances[n - 1] = f64::INFINITY;
-
-        if range > 0.0 {
+        if range > 0.0 && range.is_finite() {
             for i in 1..n - 1 {
-                let prev_idx = sorted[i - 1];
-                let next_idx = sorted[i + 1];
-                distances[idx_map[i]] += (solutions[next_idx].objectives[obj]
-                    - solutions[prev_idx].objectives[obj])
-                    / range;
+                distances[order[i]] += (value(order[i + 1]) - value(order[i - 1])) / range;
             }
         }
     }
@@ -187,6 +171,15 @@ pub struct NSGA2Result {
     pub population: Vec<Solution>,
 }
 
+/// A NaN objective is treated as the worst value.
+fn worst_if_nan(v: f64) -> f64 {
+    if v.is_nan() {
+        f64::INFINITY
+    } else {
+        v
+    }
+}
+
 /// NSGA-II multi-objective optimization.
 pub fn nsga2<F>(objectives: &[F], dim: usize, config: &NSGA2Config) -> NSGA2Result
 where
@@ -207,10 +200,27 @@ where
     };
 
     // Initialize population
+    let valid = dim > 0
+        && num_obj > 0
+        && config.pop_size > 0
+        && lb.len() == dim
+        && ub.len() == dim
+        && lb
+            .iter()
+            .zip(&ub)
+            .all(|(l, u)| l < u && (u - l).is_finite());
+    if !valid {
+        return NSGA2Result {
+            pareto_front: Vec::new(),
+            fronts: Vec::new(),
+            population: Vec::new(),
+        };
+    }
+
     let mut population: Vec<Solution> = (0..config.pop_size)
         .map(|_| {
             let x = DVector::from_fn(dim, |i, _| rng.gen_range(lb[i]..ub[i]));
-            let obj_vals: Vec<f64> = objectives.iter().map(|f| f(&x)).collect();
+            let obj_vals: Vec<f64> = objectives.iter().map(|f| worst_if_nan(f(&x))).collect();
             Solution {
                 x,
                 objectives: obj_vals,
@@ -248,7 +258,10 @@ where
                 }
             }
 
-            let obj_vals: Vec<f64> = objectives.iter().map(|f| f(&child_x)).collect();
+            let obj_vals: Vec<f64> = objectives
+                .iter()
+                .map(|f| worst_if_nan(f(&child_x)))
+                .collect();
             offspring.push(Solution {
                 x: child_x,
                 objectives: obj_vals,
@@ -282,7 +295,7 @@ where
                     .enumerate()
                     .map(|(i, &sol_idx)| (sol_idx, distances[i]))
                     .collect();
-                indexed.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
+                indexed.sort_by(|a, b| b.1.total_cmp(&a.1));
 
                 for (sol_idx, _) in indexed.iter().take(remaining) {
                     new_pop.push(combined[*sol_idx].clone());
@@ -397,6 +410,7 @@ mod tests {
         // Two conflicting objectives: minimize x1 and minimize -x1 (i.e., maximize x1)
         let obj1 = |x: &DVector<f64>| x[0];
         let obj2 = |x: &DVector<f64>| -x[0];
+        #[allow(clippy::type_complexity)]
         let _objectives: Vec<Box<dyn Fn(&DVector<f64>) -> f64>> =
             vec![Box::new(obj1), Box::new(obj2)];
 
@@ -449,5 +463,42 @@ mod tests {
         }];
         let front = pareto_front(&solutions);
         assert_eq!(front, vec![0]);
+    }
+
+    #[test]
+    fn crowding_distance_matches_the_definition() {
+        let mut rng = <rand::rngs::StdRng as rand::SeedableRng>::seed_from_u64(7);
+        for _ in 0..200 {
+            let n = rng.gen_range(3..9);
+            let solutions: Vec<Solution> = (0..n + 3)
+                .map(|_| Solution {
+                    x: DVector::zeros(1),
+                    objectives: vec![rng.gen(), rng.gen()],
+                })
+                .collect();
+            // A front that does not use indices 0..n in order.
+            let front: Vec<usize> = (3..n + 3).rev().collect();
+            let got = crowding_distance(&front, &solutions, 2);
+            for (pos, &i) in front.iter().enumerate() {
+                let mut want = 0.0;
+                for m in 0..2 {
+                    let v = |j: usize| solutions[j].objectives[m];
+                    let below = front.iter().map(|&j| v(j)).filter(|&o| o < v(i));
+                    let above = front.iter().map(|&j| v(j)).filter(|&o| o > v(i));
+                    let low = below.clone().fold(f64::INFINITY, f64::min);
+                    let high = above.clone().fold(f64::NEG_INFINITY, f64::max);
+                    want += if below.clone().count() == 0 || above.clone().count() == 0 {
+                        f64::INFINITY
+                    } else {
+                        let prev = below.fold(f64::NEG_INFINITY, f64::max);
+                        let next = above.fold(f64::INFINITY, f64::min);
+                        let all_low = low.min(front.iter().map(|&j| v(j)).fold(low, f64::min));
+                        let all_high = high.max(front.iter().map(|&j| v(j)).fold(high, f64::max));
+                        (next - prev) / (all_high - all_low)
+                    };
+                }
+                assert!(got[pos] == want || (got[pos] - want).abs() < 1e-9);
+            }
+        }
     }
 }

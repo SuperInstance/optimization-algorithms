@@ -16,7 +16,7 @@ pub fn sphere_grad(x: &DVector<f64>) -> DVector<f64> {
 /// Minimum at (1, 1, ..., 1) with value 0.
 pub fn rosenbrock(x: &DVector<f64>) -> f64 {
     let mut sum = 0.0;
-    for i in 0..x.len() - 1 {
+    for i in 0..x.len().saturating_sub(1) {
         let xi = x[i];
         let xi1 = x[i + 1];
         sum += 100.0 * (xi1 - xi * xi).powi(2) + (1.0 - xi).powi(2);
@@ -60,6 +60,9 @@ pub fn rastrigin_grad(x: &DVector<f64>) -> DVector<f64> {
 
 /// Booth function: 2D only. Minimum at (1, 3) with value 0.
 pub fn booth(x: &DVector<f64>) -> f64 {
+    if x.len() != 2 {
+        return f64::NAN;
+    }
     let (x1, x2) = (x[0], x[1]);
     (x1 + 2.0 * x2 - 7.0).powi(2) + (2.0 * x1 + x2 - 5.0).powi(2)
 }

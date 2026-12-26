@@ -65,7 +65,7 @@ fn temperature(schedule: &TemperatureSchedule, t0: f64, k: usize) -> f64 {
     match schedule {
         TemperatureSchedule::Exponential { cooling_rate } => t0 * cooling_rate.powi(k as i32),
         TemperatureSchedule::Linear { rate } => (t0 - k as f64 * rate).max(0.0),
-        TemperatureSchedule::Logarithmic => t0 / (1.0 + k as f64),
+        TemperatureSchedule::Logarithmic => t0 / (k as f64 + std::f64::consts::E).ln(),
     }
 }
 
@@ -93,6 +93,20 @@ where
     let mut best_x = current_x.clone();
     let mut best_f = current_f;
     let mut temp = config.initial_temp;
+    let fits = |b: &Option<Vec<f64>>| b.as_ref().is_none_or(|v| v.len() == n);
+    let ordered = match (&config.lower_bounds, &config.upper_bounds) {
+        (Some(l), Some(u)) => l.iter().zip(u).all(|(a, b)| a <= b),
+        _ => true,
+    };
+    let bounds_ok = fits(&config.lower_bounds) && fits(&config.upper_bounds) && ordered;
+    if n == 0 || config.iter_per_temp == 0 || !bounds_ok {
+        return SAResult {
+            x: best_x,
+            f_x: f64::NAN,
+            iterations: 0,
+            final_temp: temp,
+        };
+    }
     let mut iterations = 0;
     let mut k = 0;
 
@@ -115,13 +129,18 @@ where
             }
 
             let neighbor_f = f(&neighbor);
-            let prob = acceptance_probability(current_f, neighbor_f, temp);
+            // Leave a NaN start for any number.
+            let prob = if current_f.is_nan() && !neighbor_f.is_nan() {
+                1.0
+            } else {
+                acceptance_probability(current_f, neighbor_f, temp)
+            };
 
             if rng.gen::<f64>() < prob {
                 current_x = neighbor;
                 current_f = neighbor_f;
 
-                if current_f < best_f {
+                if current_f < best_f || best_f.is_nan() {
                     best_x = current_x.clone();
                     best_f = current_f;
                 }
@@ -237,6 +256,15 @@ mod tests {
         assert_relative_eq!(t, 50.0);
 
         let t = temperature(&TemperatureSchedule::Logarithmic, 100.0, 9);
-        assert_relative_eq!(t, 10.0);
+        // t0 / ln(k + e); 0.1.0 expected t0 / (1 + k) here.
+        assert_relative_eq!(t, 100.0 / (9.0 + std::f64::consts::E).ln());
+    }
+
+    #[test]
+    fn logarithmic_cooling_follows_t0_over_ln() {
+        for k in [0, 1, 10, 1000] {
+            let want = 5.0 / (k as f64 + std::f64::consts::E).ln();
+            assert_eq!(temperature(&TemperatureSchedule::Logarithmic, 5.0, k), want);
+        }
     }
 }

@@ -43,6 +43,11 @@ pub struct NelderMeadResult {
 }
 
 /// Nelder-Mead simplex optimization.
+///
+/// A NaN value counts as positive infinity, so such points are rejected.
+/// `converged` means the simplex has collapsed to a finite value and no small
+/// step along any axis is lower; a collapse that fails that check restarts.
+/// Invalid input gives `converged: false` and a NaN value.
 pub fn nelder_mead<F>(
     f: &F,
     x0: &DVector<f64>,
@@ -54,30 +59,43 @@ where
 {
     let n = x0.len();
     let n_plus_1 = n + 1;
+    if n == 0 || initial_step == 0.0 || !initial_step.is_finite() {
+        return NelderMeadResult {
+            x: x0.clone(),
+            f_x: f64::NAN,
+            iterations: 0,
+            converged: false,
+        };
+    }
+    let value = |x: &DVector<f64>| {
+        let v = f(x);
+        if v.is_nan() {
+            f64::INFINITY
+        } else {
+            v
+        }
+    };
 
     // Initialize simplex
-    let mut simplex: Vec<DVector<f64>> = Vec::with_capacity(n_plus_1);
-    let mut f_values: Vec<f64> = Vec::with_capacity(n_plus_1);
-
-    simplex.push(x0.clone());
-    f_values.push(f(x0));
-
-    for i in 0..n {
-        let mut xi = x0.clone();
-        xi[i] += initial_step;
-        simplex.push(xi);
-        f_values.push(f(&simplex[i + 1]));
-    }
+    let build = |start: &DVector<f64>, step: f64| {
+        let mut simplex = vec![start.clone(); n_plus_1];
+        for i in 0..n {
+            simplex[i + 1][i] += step;
+        }
+        let values: Vec<f64> = simplex.iter().map(value).collect();
+        (simplex, values)
+    };
+    let (mut simplex, mut f_values) = build(x0, initial_step);
 
     let mut iterations = 0;
+    let mut converged = false;
 
     for i in 0..config.max_iter {
         iterations = i + 1;
 
-        // Sort simplex by function values
+        // Sort by function value
         let mut indices: Vec<usize> = (0..n_plus_1).collect();
-        indices.sort_by(|&a, &b| f_values[a].partial_cmp(&f_values[b]).unwrap());
-
+        indices.sort_by(|&a, &b| f_values[a].total_cmp(&f_values[b]));
         let best_idx = indices[0];
         let worst_idx = indices[n];
         let second_worst_idx = indices[n - 1];
@@ -89,12 +107,18 @@ where
             .fold(0.0_f64, f64::max);
 
         if max_dist < config.tolerance {
-            return NelderMeadResult {
-                x: simplex[best_idx].clone(),
-                f_x: f_values[best_idx],
-                iterations,
-                converged: true,
-            };
+            let best = simplex[best_idx].clone();
+            let steps: Vec<f64> = best.iter().map(|v| 1e-6 * v.abs().max(1.0)).collect();
+            if crate::no_better_neighbour(f, &best, &steps, None) {
+                converged = true;
+                break;
+            }
+            if !f_values[best_idx].is_finite() {
+                break;
+            }
+            // Collapsed short of a minimum: start again around the best point.
+            (simplex, f_values) = build(&best, steps[0].max(1e-3 * initial_step.abs()));
+            continue;
         }
 
         // Centroid (excluding worst)
@@ -106,7 +130,7 @@ where
 
         // Reflection
         let xr = &centroid + (&centroid - &simplex[worst_idx]).scale(config.alpha);
-        let fr = f(&xr);
+        let fr = value(&xr);
 
         if fr < f_values[second_worst_idx] && fr >= f_values[best_idx] {
             simplex[worst_idx] = xr;
@@ -117,7 +141,7 @@ where
         // Expansion
         if fr < f_values[best_idx] {
             let xe = &centroid + (&xr - &centroid).scale(config.gamma);
-            let fe = f(&xe);
+            let fe = value(&xe);
             if fe < fr {
                 simplex[worst_idx] = xe;
                 f_values[worst_idx] = fe;
@@ -130,7 +154,7 @@ where
 
         // Contraction
         let xc = &centroid + (&simplex[worst_idx] - &centroid).scale(config.rho);
-        let fc = f(&xc);
+        let fc = value(&xc);
         if fc < f_values[worst_idx] {
             simplex[worst_idx] = xc;
             f_values[worst_idx] = fc;
@@ -138,27 +162,23 @@ where
         }
 
         // Shrink
-        for j in 1..n_plus_1 {
-            let idx = indices[j];
+        for &idx in &indices[1..] {
             simplex[idx] =
                 &simplex[best_idx] + (&simplex[idx] - &simplex[best_idx]).scale(config.sigma);
-            f_values[idx] = f(&simplex[idx]);
+            f_values[idx] = value(&simplex[idx]);
         }
     }
 
     // Return best point
-    let best_idx = f_values
-        .iter()
-        .enumerate()
-        .min_by(|(_, a), (_, b)| a.partial_cmp(b).unwrap())
-        .map(|(idx, _)| idx)
-        .unwrap();
+    let best_idx = (0..n_plus_1)
+        .min_by(|&a, &b| f_values[a].total_cmp(&f_values[b]))
+        .unwrap_or(0);
 
     NelderMeadResult {
         x: simplex[best_idx].clone(),
         f_x: f_values[best_idx],
         iterations,
-        converged: false,
+        converged,
     }
 }
 

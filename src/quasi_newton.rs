@@ -56,7 +56,7 @@ where
         iterations = i + 1;
         let grad_norm = g.norm();
 
-        if grad_norm < config.tolerance {
+        if !x0.is_empty() && grad_norm < config.tolerance {
             return BFGSResult {
                 f_x: f(&x),
                 x,
@@ -68,7 +68,12 @@ where
         }
 
         // Search direction: d = -H^{-1} g
-        let d = -&h_inv * &g;
+        let mut d = -&h_inv * &g;
+        let slope = g.dot(&d);
+        if slope.is_nan() || slope >= 0.0 {
+            h_inv = DMatrix::identity(n, n);
+            d = -g.clone();
+        }
 
         // Line search
         let ls = backtracking_armijo(f, &g, &x, &d, config.c1, config.rho, 100);
@@ -97,7 +102,7 @@ where
         x,
         iterations,
         grad_norm,
-        converged: grad_norm < config.tolerance,
+        converged: !x0.is_empty() && grad_norm < config.tolerance,
         h_inv,
     }
 }
@@ -157,7 +162,7 @@ fn lbfgs_two_loop(
     // First loop: backward
     for i in (0..m).rev() {
         alpha[i] = rho_history[i] * s_history[i].dot(&q);
-        q = q - y_history[i].scale(alpha[i]);
+        q -= y_history[i].scale(alpha[i]);
     }
 
     // Initial Hessian approximation (scaled identity)
@@ -167,7 +172,7 @@ fn lbfgs_two_loop(
     // Second loop: forward
     for i in 0..m {
         let beta = rho_history[i] * y_history[i].dot(&d);
-        d = d + s_history[i].scale(alpha[i] - beta);
+        d += s_history[i].scale(alpha[i] - beta);
     }
 
     -d
@@ -191,7 +196,7 @@ where
         iterations = i + 1;
         let grad_norm = g.norm();
 
-        if grad_norm < config.tolerance {
+        if !x0.is_empty() && grad_norm < config.tolerance {
             return LBFGSResult {
                 f_x: f(&x),
                 x,
@@ -213,14 +218,16 @@ where
 
         let ys = y.dot(&s);
         if ys > 1e-20 {
-            if s_history.len() >= config.memory_size {
+            if !s_history.is_empty() && s_history.len() >= config.memory_size {
                 s_history.remove(0);
                 y_history.remove(0);
                 rho_history.remove(0);
             }
-            s_history.push(s);
-            y_history.push(y);
-            rho_history.push(1.0 / ys);
+            if config.memory_size > 0 {
+                s_history.push(s);
+                y_history.push(y);
+                rho_history.push(1.0 / ys);
+            }
         }
 
         x = x_new;
@@ -233,7 +240,7 @@ where
         x,
         iterations,
         grad_norm,
-        converged: grad_norm < config.tolerance,
+        converged: !x0.is_empty() && grad_norm < config.tolerance,
     }
 }
 

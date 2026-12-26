@@ -72,7 +72,7 @@ where
         iterations = i + 1;
         let grad_norm = g.norm();
 
-        if grad_norm < config.tolerance {
+        if !x0.is_empty() && grad_norm < config.tolerance {
             return CGResult {
                 f_x: f(&x),
                 x,
@@ -83,6 +83,10 @@ where
         }
 
         // Line search
+        let slope = g.dot(&d);
+        if slope.is_nan() || slope >= 0.0 {
+            d = -g.clone();
+        }
         let ls = backtracking_armijo(f, &g, &x, &d, config.c1, config.rho, 100);
         x = &x + &d.scale(ls.alpha);
 
@@ -114,7 +118,7 @@ where
         x,
         iterations,
         grad_norm,
-        converged: grad_norm < config.tolerance,
+        converged: !x0.is_empty() && grad_norm < config.tolerance,
     }
 }
 

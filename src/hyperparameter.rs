@@ -49,7 +49,8 @@ impl AgentConfig {
                 .iter()
                 .enumerate()
                 .map(|(i, h)| {
-                    let val = vec[i].clamp(h.min, h.max);
+                    let val = vec.get(i).copied().unwrap_or(h.default);
+                    let val = val.max(h.min).min(h.max);
                     (h.name.clone(), val)
                 })
                 .collect(),
@@ -91,7 +92,19 @@ where
 {
     let defaults = AgentConfig::defaults(hyperparams);
     let x0 = defaults.to_vector();
-    let dim = hyperparams.len().max(1);
+    let dim = hyperparams.len();
+    let valid = dim > 0
+        && hyperparams
+            .iter()
+            .all(|h| h.min <= h.max && (h.max - h.min).is_finite() && h.default.is_finite());
+    if !valid {
+        return TuningResult {
+            best_config: defaults,
+            best_score: f64::NAN,
+            iterations: 0,
+            converged: false,
+        };
+    }
 
     // Wrapper: vector -> config -> objective
     let obj = |x: &DVector<f64>| -> f64 {
@@ -99,7 +112,7 @@ where
         objective(&config)
     };
 
-    match method {
+    let mut tuned = match method {
         TuningMethod::GradientDescent(config) => {
             // Use numerical gradient
             let grad = |x: &DVector<f64>| -> DVector<f64> { numerical_gradient(&obj, x) };
@@ -168,7 +181,22 @@ where
                 converged: result.converged,
             }
         }
+    };
+
+    // A clipped score is flat outside the range, so a zero gradient can be
+    // found far from a minimum. Check inside the range.
+    if tuned.converged {
+        let lower: Vec<f64> = hyperparams.iter().map(|h| h.min).collect();
+        let upper: Vec<f64> = hyperparams.iter().map(|h| h.max).collect();
+        let steps: Vec<f64> = hyperparams.iter().map(|h| 1e-4 * (h.max - h.min)).collect();
+        tuned.converged = crate::no_better_neighbour(
+            &obj,
+            &tuned.best_config.to_vector(),
+            &steps,
+            Some((&lower, &upper)),
+        );
     }
+    tuned
 }
 
 /// Compute numerical gradient using central differences.
