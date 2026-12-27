@@ -5,6 +5,11 @@ edition = "2021"
 license = "MIT"
 repository = "https://github.com/SuperInstance/optimization-algorithms"
 description = "Optimization algorithms in Rust — SGD, Adam, L-BFGS, Nelder-Mead, simulated annealing, PSO, conjugate gradient"
+homepage = "https://github.com/SuperInstance/optimization-algorithms"
+documentation = "https://docs.rs/optimization-algorithms"
+readme = "README.md"
+keywords = ["optimization", "lbfgs", "nelder-mead", "pso", "gradient-descent"]
+categories = ["mathematics", "algorithms", "science"]
 
 [dependencies]
 nalgebra = { version = "0.33", features = ["serde-serialize"] }
