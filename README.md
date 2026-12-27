@@ -54,6 +54,15 @@ println!("Minimum at {:?}, f = {}", result.x, result.f_x);
 | 0.1.1 | see crates.io | No more false `converged`. Barrier, penalty and crowding distance fixed. MIT licence. |
 | 0.1.0 | see crates.io | First release. |
 
+## Limitations
+
+This is a 0.x research-grade crate: the API may change between minor versions, and it has not been independently audited. Where results are numerical, they are computed in floating point with tolerances, so validate against your own references before relying on them in production.
+
+## Links
+
+- API docs: https://docs.rs/optimization-algorithms
+- crates.io: https://crates.io/crates/optimization-algorithms
+
 ## License
 
 MIT
